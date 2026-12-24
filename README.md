@@ -1,0 +1,164 @@
+# ZARTH – Earth Explorer
+
+A premium, installable 3D Earth explorer built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS** and **CesiumJS**.
+
+This repository is **Stage 1: the foundation**. It ships a polished, working globe, a complete interface shell, real brand assets and a PWA base. Search, layers and data features are intentionally left for later stages.
+
+## What's in Stage 1
+
+- Real interactive CesiumJS globe: drag to rotate, scroll or pinch to zoom, touch gestures, smooth camera flights
+- Satellite imagery with **no API key required**, plus an automatic offline fallback
+- Space background, atmosphere, optional day/night lighting
+- Premium glass interface: top navigation, search placeholder, globe controls, status panel, settings
+- Working controls: zoom in/out, reset view, reset to north (compass), fullscreen, settings
+- Loading screen driven by real load progress
+- Live status panel: altitude, latitude, longitude, heading, imagery source, data attribution
+- Responsive layout for phone, tablet and desktop, with a mobile menu
+- Installable PWA with service worker, manifest, maskable icon
+- ZARTH brand: symbol, wordmark and lockup logos (dark and light, SVG and transparent PNG), favicons (`.ico`, SVG, 16/32 PNG), 192 and 512 icons, maskable icon, Apple touch icon, Open Graph image
+- SEO: metadata, Open Graph, Twitter card, `robots.txt`, `sitemap.xml`, JSON-LD
+
+## Requirements
+
+- Node.js **18.18 or newer** (20 or 22 recommended)
+- npm 9 or newer
+- A browser with WebGL (every current desktop and mobile browser)
+
+## Quick start
+
+```bash
+npm install
+npm run dev
+```
+
+Open <http://localhost:3000>.
+
+`npm install` automatically copies the CesiumJS runtime into `public/cesium` (this folder is generated and git-ignored). `npm run dev` and `npm run build` re-check it, so you never need to do this by hand.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server with hot reload |
+| `npm run build` | Production build |
+| `npm start` | Serve the production build (run `npm run build` first) |
+| `npm run typecheck` | TypeScript check without emitting files |
+| `npm run assets` | Regenerate all brand assets in `public/` (optional) |
+
+The service worker is registered **only in production builds**, so test installability with `npm run build && npm start`.
+
+## Environment variables
+
+Everything is optional. Copy `.env.example` to `.env.local` to customise.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Public URL, used for Open Graph, canonical link, sitemap and robots. Set it to your real domain in production. |
+| `NEXT_PUBLIC_IMAGERY_PROVIDER` | `esri` | Base imagery: `esri`, `ion`, `custom` or `offline`. |
+| `NEXT_PUBLIC_CESIUM_ION_TOKEN` | empty | Optional [Cesium ion](https://ion.cesium.com) token. Enables `ion` imagery and world terrain. |
+| `NEXT_PUBLIC_ENABLE_WORLD_TERRAIN` | `false` | `true` turns on Cesium World Terrain (needs the ion token). |
+| `NEXT_PUBLIC_IMAGERY_URL_TEMPLATE` | empty | XYZ tile URL for `custom`, e.g. `https://tiles.example.com/{z}/{x}/{y}.jpg`. |
+| `NEXT_PUBLIC_IMAGERY_MAX_LEVEL` | `18` | Highest zoom level of your custom tiles. |
+| `NEXT_PUBLIC_IMAGERY_CREDIT` | empty | Attribution text for your custom tiles. |
+
+`NEXT_PUBLIC_*` values are embedded in the browser bundle, so use an ion token restricted to your own domains.
+
+### Imagery sources
+
+| Mode | Notes |
+| --- | --- |
+| `esri` (default) | Esri World Imagery. No key needed. Esri asks for attribution (shown automatically). Review Esri's terms before commercial use. |
+| `ion` | Cesium World Imagery. Requires `NEXT_PUBLIC_CESIUM_ION_TOKEN`. |
+| `custom` | Any XYZ tile service, for example a provider you have a key with. |
+| `offline` | Natural Earth II, bundled with CesiumJS. Low resolution, works with no network. |
+
+If the selected source cannot be reached (at startup or if tile requests keep failing), the app falls back to `offline` automatically and the status panel says so.
+
+## Project structure
+
+```
+zarth/
+├─ public/
+│  ├─ brand/              ZARTH symbol, wordmark and logo (dark + light, SVG + PNG), app icon
+│  ├─ screenshots/        install-dialog screenshots referenced by the manifest
+│  ├─ icons/              icon-192, icon-512, icon-maskable-512
+│  ├─ favicon.ico / .svg / -16x16 / -32x32, apple-touch-icon.png, og-image.png
+│  ├─ sw.js               service worker
+│  └─ cesium/             generated on install (git-ignored)
+├─ scripts/
+│  ├─ copy-cesium.mjs     copies the Cesium runtime into public/cesium
+│  └─ generate-assets.mjs generates every brand asset
+└─ src/
+   ├─ app/                layout, page, manifest, robots, sitemap, styles
+   ├─ components/
+   │  ├─ brand/           Logo (lockup and wordmark), LogoMark (symbol)
+   │  ├─ globe/           EarthExplorer, GlobeCanvas, GlobeControls, StatusBar,
+   │  │                   SettingsPanel, LoadingScreen
+   │  ├─ layout/          TopNav, SearchBar
+   │  ├─ pwa/             ServiceWorkerRegister
+   │  └─ ui/              IconButton, Switch, Segmented
+   ├─ hooks/              useSettings, useFullscreen, useInstallPrompt, useGlobeSnapshot
+   └─ lib/
+      ├─ cesium/          controller, loader, imagery, types
+      ├─ config.ts        brand + environment configuration
+      ├─ format.ts        number and coordinate formatting
+      └─ cn.ts
+```
+
+## How the globe is wired
+
+- **Cesium stays out of the webpack bundle.** The prebuilt runtime is loaded on demand from `/cesium/Cesium.js` only when the globe mounts. This avoids every SSR and bundler conflict, keeps first-load JavaScript small (about 117 kB) and means nothing heavy is parsed before it is needed.
+- **One controller owns the viewer.** `GlobeController` creates the Cesium viewer exactly once, applies settings imperatively and tears everything down in `destroy()` (listeners, observers, animation frames, the viewer itself). React Strict Mode's double mount is handled with a cancellation flag, so the engine never initialises twice.
+- **Request-render mode.** The globe only renders when something changes, so an idle page uses almost no CPU or GPU.
+- **Minimal re-renders.** Live camera data flows through `useSyncExternalStore`; only the status bar and compass re-render while the camera moves.
+- **Responsive framing.** The home view is computed from the viewport's aspect ratio so the whole globe fits on phones and wide screens alike.
+
+## PWA
+
+- `app/manifest.ts` serves `/manifest.webmanifest` with `any` and `maskable` icons.
+- `public/sw.js` is deliberately conservative: pages are network-first with an offline fallback, build assets and the Cesium runtime are cached and map tiles always go to the network.
+- An **Install ZARTH** button appears (top bar or settings) in browsers that support the install prompt. On iOS use Share, then Add to Home Screen.
+- The manifest sets the name and short name to `ZARTH`, includes `any` and `maskable` icons, a theme and background colour of `#050b16`, `standalone` display, scope `/`, one app shortcut (Explore the globe) and install-dialog screenshots.
+- Renaming from the earlier working title: the service worker cache and the saved-settings key were renamed and old settings are read once so nothing is lost. Browsers that installed the old app should reinstall it to pick up the new name and icon.
+- Installability requires HTTPS (or `localhost`).
+
+## Brand
+
+**Symbol.** A planet disc with a Z cut out of it and a gold orbital arc that ends in a satellite. It works in one colour, on dark or light backgrounds and down to 16 px (the favicon drops the arc and enlarges the satellite).
+
+**Wordmark.** ZARTH in Sora Bold with generous tracking, converted to vector outlines so the logo files never depend on a font.
+
+**Colours.** Midnight `#07111f`, mist `#e7eef7`, teal `#2fd3c3` (interface accent), gold `#d6b25e` (on light backgrounds `#a9812b`).
+
+**Typography.** Sora (headings and brand moments) and Instrument Sans (interface text). Both are variable fonts, self-hosted through Fontsource, so there are no third-party font requests and only the Latin subset used is downloaded.
+
+| File | Use |
+| --- | --- |
+| `public/brand/zarth-logo-dark.svg` / `.png` | Symbol + wordmark for dark backgrounds |
+| `public/brand/zarth-logo-light.svg` / `.png` | Symbol + wordmark for light backgrounds |
+| `public/brand/zarth-symbol-dark.svg` / `.png` | Symbol alone, dark backgrounds |
+| `public/brand/zarth-symbol-light.svg` / `.png` | Symbol alone, light backgrounds |
+| `public/brand/zarth-wordmark-dark.svg` / `-light.svg` | Lettering alone |
+| `public/brand/zarth-app-icon.svg` | App icon tile |
+
+The PNGs are transparent: logos are 3000 px wide and symbols 1024 px square.
+
+All assets come from `scripts/generate-assets.mjs` (`npm run assets`). The wordmark outlines are in `scripts/zarth-wordmark.mjs`. The product name and tagline live in `src/lib/config.ts`.
+
+## Troubleshooting
+
+- **Blank globe or "could not start 3D graphics"**: enable hardware acceleration in your browser or update the browser or graphics drivers.
+- **`/cesium/Cesium.js` returns 404**: run `node scripts/copy-cesium.mjs --strict` (it also runs automatically on `dev` and `build`).
+- **Imagery looks low resolution**: the Esri source could not be reached and the offline fallback is active. Check your network or choose another source.
+
+## Known limitations (Stage 1)
+
+- Search is a visible placeholder by design. It is wired for Stage 2 through `SearchBar` props (`disabled`, `onSearch`).
+- The fullscreen control is hidden on browsers without the Fullscreen API (notably iPhone Safari).
+- Day/night lighting uses the sun position at the moment it is switched on; it does not animate in real time.
+- Default imagery depends on Esri's public service. For commercial production, use `ion` or `custom` with a provider you have an agreement with.
+- Offline use after the first visit serves the app shell and the low-resolution fallback imagery only.
+
+## Licence notes
+
+CesiumJS is Apache 2.0 licensed. Its logo and data attribution are shown in the status panel and must stay visible. Fonts (Sora, Instrument Sans) are SIL OFL 1.1 and are self-hosted through Fontsource.

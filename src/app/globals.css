@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #04080f;
+}
+
+body {
+  color: #e7eef7;
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(47, 211, 195, 0.35);
+}
+
+@layer components {
+  /* Premium glass surface used by every floating panel. */
+  .glass {
+    background: linear-gradient(180deg, rgba(14, 28, 48, 0.62) 0%, rgba(7, 15, 28, 0.58) 100%);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    backdrop-filter: blur(20px) saturate(150%);
+    border: 1px solid rgba(168, 205, 235, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.07),
+      0 24px 60px -24px rgba(0, 0, 0, 0.75);
+  }
+}
+
+/* ── CesiumJS integration ─────────────────────────────────────────────── */
+.cesium-viewer,
+.cesium-viewer-cesiumWidgetContainer,
+.cesium-widget,
+.cesium-widget canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.cesium-widget canvas {
+  outline: none;
+  touch-action: none;
+}
+
+/* CesiumJS data-attribution credits, restyled to sit quietly in the status bar. */
+.credit-slot {
+  font-size: 11px;
+  line-height: 1.25;
+  color: #8fa3ba;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.credit-slot .cesium-credit-textContainer,
+.credit-slot .cesium-credit-logoContainer {
+  display: inline;
+}
+
+.credit-slot .cesium-credit-logoContainer img {
+  height: 18px;
+  vertical-align: middle;
+  opacity: 0.8;
+}
+
+.credit-slot a,
+.credit-slot .cesium-credit-text,
+.credit-slot .cesium-credit-expand-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.credit-slot a:hover {
+  color: #e7eef7;
+  text-decoration: underline;
+}
+
+.credit-slot .cesium-credit-expand-link {
+  padding-left: 0.5rem;
+  cursor: pointer;
+}
+
+/* The credit lightbox (full attribution list) renders above everything. */
+.cesium-credit-lightbox-overlay {
+  z-index: 60;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Cesium positions its credit block absolutely by default; keep it in the status bar's flow. */
+.credit-slot .cesium-widget-credits {
+  position: static;
+  display: block;
+  padding: 0;
+  background: none;
+  text-align: right;
+  color: inherit;
+}
