@@ -8,7 +8,7 @@ This repository is **Stage 1: the foundation**. It ships a polished, working glo
 
 - Real interactive CesiumJS globe: drag to rotate, scroll or pinch to zoom, touch gestures, smooth camera flights
 - Satellite imagery with **no API key required**, plus an automatic offline fallback
-- Space background, atmosphere, optional day/night lighting
+- Space background, optional atmosphere (off by default) and day/night lighting
 - Premium glass interface: top navigation, search placeholder, globe controls, status panel, settings
 - Working controls: zoom in/out, reset view, reset to north (compass), fullscreen, settings
 - Loading screen driven by real load progress

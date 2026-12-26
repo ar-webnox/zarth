@@ -40,7 +40,7 @@ export interface GlobeSettings {
 }
 
 export const DEFAULT_SETTINGS: GlobeSettings = {
-  atmosphere: true,
+  atmosphere: false,
   lighting: false,
   autoRotate: false,
   quality: "balanced",

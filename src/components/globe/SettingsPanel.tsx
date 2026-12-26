@@ -78,11 +78,11 @@ export function SettingsPanel({
         role="dialog"
         aria-label="Globe settings"
         tabIndex={-1}
-        className="glass absolute inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 max-h-[70dvh] animate-sheet-in overflow-y-auto rounded-2xl p-2 outline-none sm:inset-x-auto sm:bottom-auto sm:right-[4.75rem] sm:top-[5.5rem] sm:w-[22rem]"
+        className="glass absolute inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 max-h-[calc(100dvh-10.5rem-env(safe-area-inset-bottom))] animate-sheet-in overflow-y-auto overflow-x-hidden overscroll-contain rounded-2xl p-2 outline-none sm:inset-x-auto sm:bottom-auto sm:right-[4.75rem] sm:top-[5.5rem] sm:max-h-[calc(100dvh-7.5rem)] sm:w-[22rem]"
       >
         <div className="flex items-center justify-between pl-3 pr-1 pt-1">
           <h2 className="font-display text-lg font-bold tracking-tight text-mist">Globe settings</h2>
-          <IconButton label="Close settings" tooltipSide="bottom" onClick={onClose}>
+          <IconButton label="Close settings" hideTooltip onClick={onClose}>
             <X className="size-5" />
           </IconButton>
         </div>
@@ -121,7 +121,7 @@ export function SettingsPanel({
           />
         </div>
 
-        <div className="mt-1 flex items-center justify-between gap-2 border-t border-white/10 px-1 pt-2">
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-1 pt-2">
           <button
             type="button"
             onClick={onReset}

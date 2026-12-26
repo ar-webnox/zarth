@@ -8,6 +8,8 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   label: string;
   children: ReactNode;
   tooltipSide?: Side;
+  /** Skip the hover tooltip, e.g. inside a scrolling panel where it would be clipped. */
+  hideTooltip?: boolean;
   pressed?: boolean;
 }
 
@@ -19,7 +21,7 @@ const tooltipPosition: Record<Side, string> = {
 };
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { label, children, tooltipSide = "left", pressed, className, type = "button", ...props },
+  { label, children, tooltipSide = "left", hideTooltip = false, pressed, className, type = "button", ...props },
   ref,
 ) {
   return (
@@ -41,16 +43,18 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       >
         {children}
       </button>
-      <span
-        role="tooltip"
-        className={cn(
-          "pointer-events-none absolute z-50 whitespace-nowrap rounded-lg border border-white/10 bg-midnight/95 px-2.5 py-1.5 text-xs text-mist opacity-0 shadow-glass transition-opacity duration-150",
-          "[@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100",
-          tooltipPosition[tooltipSide],
-        )}
-      >
-        {label}
-      </span>
+      {!hideTooltip && (
+        <span
+          role="tooltip"
+          className={cn(
+            "pointer-events-none absolute z-50 whitespace-nowrap rounded-lg border border-white/10 bg-midnight/95 px-2.5 py-1.5 text-xs text-mist opacity-0 shadow-glass transition-opacity duration-150",
+            "[@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100",
+            tooltipPosition[tooltipSide],
+          )}
+        >
+          {label}
+        </span>
+      )}
     </span>
   );
 });
