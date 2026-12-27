@@ -140,6 +140,30 @@ Attribution is shown in the results footer and the location panel: © OpenStreet
 
 Server-only variables (see `.env.example`): `GEOCODER_CONTACT_EMAIL`, `GEOCODER_PROVIDERS`, `PHOTON_URL`, `NOMINATIM_URL`, `OPEN_METEO_GEOCODING_URL`. None of them are exposed to the browser.
 
+## Stage 3: geographic intelligence
+
+- **Country borders and names** drawn on the globe, with hover highlighting (mouse) and selection by click or tap.
+- **Country cards** with flag, official name, continent, population, area, density, capital, languages, currency, calling code, domain, neighbours and a Wikipedia summary, plus tabs for cities, nature and landmarks.
+- **Continent cards** with totals and member countries.
+- **Layers** (the stacked-squares button): borders, country names, capitals, major cities, landmarks, mountains, rivers, lakes, islands, geographical regions, oceans and seas. Choices are remembered.
+- **Clicking the globe:** a marker opens that feature. Otherwise, from 300 km altitude and higher you get the country (or ocean/sea); closer than that you get a pin identified by reverse geocoding.
+- Markers are thinned by zoom level, hidden on the far side of the globe and de-overlapped.
+
+### Geographic data
+
+| Data | Source | Licence |
+| --- | --- | --- |
+| Borders, population estimates, cities, rivers, lakes, seas, landforms, peaks | [Natural Earth](https://www.naturalearthdata.com/) | Public domain |
+| Capitals, area, languages, currencies, neighbours | [mledoze/countries](https://github.com/mledoze/countries) | ODbL 1.0 |
+| Short descriptions (loaded on demand) | Wikipedia REST API | CC BY-SA 4.0 |
+| Landmarks (`public/data/geo/landmarks.json`) | Curated by hand | Part of this project |
+
+The files in `public/data/geo` are compact derivatives (about 1 MB in total), fetched only when needed and cached by the browser and service worker. Rebuild them with `npm run geodata` (downloads the sources into `.geodata-cache/`). Because a derivative of an ODbL database is shipped, keep the attribution and share changes to that data under the same licence.
+
+Boundaries are generalised, shown as Natural Earth draws them and imply no position on disputed territories. Population figures are estimates from the source's stated year.
+
+Optional server variable: `WIKIPEDIA_URL` (defaults to `https://en.wikipedia.org`).
+
 ## How the globe is wired
 
 - **Cesium stays out of the webpack bundle.** The prebuilt runtime is loaded on demand from `/cesium/Cesium.js` only when the globe mounts. This avoids every SSR and bundler conflict, keeps first-load JavaScript small (about 117 kB) and means nothing heavy is parsed before it is needed.

@@ -70,6 +70,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/cesium/") ||
     url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/data/geo/") ||
     url.pathname.startsWith("/brand/")
   ) {
     event.respondWith(staleWhileRevalidate(request));

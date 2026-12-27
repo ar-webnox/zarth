@@ -1,4 +1,4 @@
-import { Building2, Globe, Home, Landmark, MapPin, Mountain, Route, Waves, type LucideIcon } from "lucide-react";
+import { Building2, Earth, Globe, Home, Landmark, MapPin, Mountain, Route, TreePalm, Waves, type LucideIcon } from "lucide-react";
 import type { PlaceKind } from "@/lib/geocoding/types";
 import { cn } from "@/lib/cn";
 
@@ -12,6 +12,11 @@ const ICONS: Record<PlaceKind, LucideIcon> = {
   landmark: Landmark,
   natural: Mountain,
   water: Waves,
+  mountain: Mountain,
+  river: Waves,
+  lake: Waves,
+  island: TreePalm,
+  continent: Earth,
   address: Route,
   pin: MapPin,
   place: MapPin,

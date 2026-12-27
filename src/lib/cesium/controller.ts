@@ -1,6 +1,8 @@
 import type * as CesiumModule from "cesium";
 import { globeConfig } from "@/lib/config";
+import type { GeoItem } from "@/lib/geo/types";
 import type { Place, PlaceKind } from "@/lib/geocoding/types";
+import { GeoLayers } from "./geo-layers";
 import { createBaseImagery, type BaseImagery } from "./imagery";
 import { loadCesium } from "./loader";
 import type { CesiumNamespace, GlobeSettings, LoadStatus, Telemetry } from "./types";
@@ -25,6 +27,11 @@ const PLACE_ALTITUDE: Record<PlaceKind, { def: number; min: number; max: number 
   landmark: { def: 1_800, min: 600, max: 15_000 },
   natural: { def: 20_000, min: 3_000, max: 400_000 },
   water: { def: 2_500_000, min: 20_000, max: 12_000_000 },
+  mountain: { def: 40_000, min: 8_000, max: 3_500_000 },
+  river: { def: 300_000, min: 40_000, max: 5_000_000 },
+  lake: { def: 150_000, min: 10_000, max: 1_800_000 },
+  island: { def: 200_000, min: 5_000, max: 4_000_000 },
+  continent: { def: 9_000_000, min: 4_000_000, max: 20_000_000 },
   address: { def: 900, min: 400, max: 3_000 },
   pin: { def: 25_000, min: 2_000, max: 60_000 },
   place: { def: 25_000, min: 2_000, max: 300_000 },
@@ -36,6 +43,14 @@ const STEEP_PITCH = -1.35;
 export interface GlobePick {
   latitude: number;
   longitude: number;
+  /** Set when a layer marker (city, mountain, …) was hit. */
+  item?: GeoItem;
+}
+
+export interface GlobeHover extends GlobePick {
+  /** Window coordinates of the pointer. */
+  x: number;
+  y: number;
 }
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -72,6 +87,11 @@ export class GlobeController {
   private imageryFailures: number[] = [];
   private degrading = false;
   private pickHandler: ((pick: GlobePick) => void) | null = null;
+  private hoverHandler: ((hover: GlobeHover | null) => void) | null = null;
+  private hoverTimer: ReturnType<typeof setTimeout> | null = null;
+  private hoverPosition: { x: number; y: number } | null = null;
+  /** Geographic layers: borders, names, markers and highlights. */
+  readonly geo: GeoLayers;
   private markerRaf = 0;
 
   private constructor(
@@ -83,6 +103,7 @@ export class GlobeController {
   ) {
     this.imagery = imagery;
     this.settings = settings;
+    this.geo = new GeoLayers(Cesium, viewer);
     this.snapshot = {
       altitude: 0,
       latitude: null,
@@ -313,6 +334,23 @@ export class GlobeController {
     this.pickHandler = handler;
   }
 
+  setHoverHandler(handler: ((hover: GlobeHover | null) => void) | null) {
+    this.hoverHandler = handler;
+    if (!handler && this.hoverTimer) {
+      clearTimeout(this.hoverTimer);
+      this.hoverTimer = null;
+    }
+  }
+
+  private surfacePoint(position: CesiumModule.Cartesian2): { latitude: number; longitude: number } | null {
+    const { Cesium, viewer } = this;
+    const ray = viewer.camera.getPickRay(position);
+    const hit = ray ? viewer.scene.globe.pick(ray, viewer.scene) : undefined;
+    if (!hit) return null;
+    const c = Cesium.Cartographic.fromCartesian(hit);
+    return { latitude: Cesium.Math.toDegrees(c.latitude), longitude: Cesium.Math.toDegrees(c.longitude) };
+  }
+
   /** Flies to a bare coordinate at the given altitude. */
   flyToCoordinate(latitude: number, longitude: number, altitude: number) {
     this.flyToPlace({
@@ -384,6 +422,8 @@ export class GlobeController {
     cancelAnimationFrame(this.zoomRaf);
     cancelAnimationFrame(this.resizeRaf);
     cancelAnimationFrame(this.markerRaf);
+    if (this.hoverTimer) clearTimeout(this.hoverTimer);
+    this.geo.destroy();
     if (this.telemetryTimer) clearTimeout(this.telemetryTimer);
     this.disposers.forEach((dispose) => {
       try {
@@ -424,15 +464,28 @@ export class GlobeController {
     // A click (not a drag) on the globe reports the surface point under the pointer.
     handler.setInputAction((movement: { position: CesiumModule.Cartesian2 }) => {
       if (!this.pickHandler) return;
-      const ray = camera.getPickRay(movement.position);
-      const hit = ray ? scene.globe.pick(ray, scene) : undefined;
-      if (!hit) return;
-      const c = Cesium.Cartographic.fromCartesian(hit);
-      this.pickHandler({
-        latitude: Cesium.Math.toDegrees(c.latitude),
-        longitude: Cesium.Math.toDegrees(c.longitude),
-      });
+      const item = this.geo.itemAt(movement.position);
+      if (item) return this.pickHandler({ latitude: item.latitude, longitude: item.longitude, item });
+      const point = this.surfacePoint(movement.position);
+      if (point) this.pickHandler(point);
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    // Hover (mouse only), throttled: picking costs a render pass.
+    handler.setInputAction((movement: { endPosition: CesiumModule.Cartesian2 }) => {
+      if (!this.hoverHandler) return;
+      this.hoverPosition = { x: movement.endPosition.x, y: movement.endPosition.y };
+      if (this.hoverTimer) return;
+      this.hoverTimer = setTimeout(() => {
+        this.hoverTimer = null;
+        const at = this.hoverPosition;
+        if (this.destroyed || !at || !this.hoverHandler) return;
+        if (this.pointerDown) return this.hoverHandler(null);
+        const position = new Cesium.Cartesian2(at.x, at.y);
+        const item = this.geo.itemAt(position);
+        const point = this.surfacePoint(position);
+        this.hoverHandler(point ? { ...point, item, x: at.x, y: at.y } : null);
+      }, 60);
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
   }
 
@@ -478,6 +531,9 @@ export class GlobeController {
       this.pointerDown = true;
       markInput();
     };
+    const onPointerLeave = () => this.hoverHandler?.(null);
+    canvas.addEventListener("pointerleave", onPointerLeave);
+    this.disposers.push(() => canvas.removeEventListener("pointerleave", onPointerLeave));
     const onPointerUp = () => {
       this.pointerDown = false;
       markInput();

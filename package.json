@@ -14,7 +14,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "assets": "node scripts/generate-assets.mjs"
+    "assets": "node scripts/generate-assets.mjs",
+    "geodata": "node scripts/build-geodata.mjs"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.2.0",

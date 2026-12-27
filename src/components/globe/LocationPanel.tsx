@@ -1,7 +1,8 @@
 "use client";
 
-import { Check, Copy, ExternalLink, LoaderCircle, Navigation, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, ExternalLink, LoaderCircle, Navigation, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { WikiSummary } from "@/components/geo/WikiSummary";
 import { PlaceIcon } from "@/components/search/PlaceIcon";
 import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "@/lib/cn";
@@ -23,6 +24,14 @@ export interface LocationSelection {
   loading?: boolean;
   /** Set when identifying a dropped pin failed. */
   error?: string;
+  /** More specific type than the place kind, e.g. "Mountain range". */
+  typeLabel?: string;
+  description?: string;
+  /** Countries the feature lies in; each opens its country card. */
+  countryLinks?: { id: string; name: string; flag?: string }[];
+  /** Wikipedia page to summarise, when the feature has a well-defined name. */
+  wiki?: { title: string; alt?: string };
+  dataNote?: string;
 }
 
 interface LocationPanelProps {
@@ -30,6 +39,8 @@ interface LocationPanelProps {
   /** Hide on phones while another bottom sheet (settings) is open. */
   hiddenOnMobile: boolean;
   onFlyHere: (place: Place) => void;
+  onOpenCountry: (id: string) => void;
+  onBack?: () => void;
   onClose: () => void;
 }
 
@@ -64,8 +75,8 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 /** Details for the selected place or dropped pin: hierarchy, coordinates, facts and actions. */
-export function LocationPanel({ selection, hiddenOnMobile, onFlyHere, onClose }: LocationPanelProps) {
-  const { place, loading, error } = selection;
+export function LocationPanel({ selection, hiddenOnMobile, onFlyHere, onOpenCountry, onBack, onClose }: LocationPanelProps) {
+  const { place, loading, error, typeLabel, description, countryLinks, wiki, dataNote } = selection;
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -88,7 +99,8 @@ export function LocationPanel({ selection, hiddenOnMobile, onFlyHere, onClose }:
   if (place.elevation !== undefined) facts.push(["Elevation", `${formatPopulation(Math.round(place.elevation))} m`]);
   if (place.population) facts.push(["Population", formatPopulation(place.population)]);
   if (place.timezone) facts.push(["Time zone", place.timezone]);
-  if (size && place.kind !== "address") facts.push(["Area", `${formatKm(size.width)} × ${formatKm(size.height)}`]);
+  // A river's or street's bounding box is not a meaningful size.
+  if (size && place.kind !== "address" && place.kind !== "river") facts.push(["Extent", `${formatKm(size.width)} × ${formatKm(size.height)}`]);
 
   const attribution =
     place.source === "photon" || place.source === "nominatim" || place.source === "open-meteo" ? PROVIDER_ATTRIBUTION[place.source] : null;
@@ -102,10 +114,21 @@ export function LocationPanel({ selection, hiddenOnMobile, onFlyHere, onClose }:
         hiddenOnMobile && "max-sm:hidden",
       )}
     >
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="mb-2 inline-flex h-9 items-center gap-2 rounded-lg px-2 text-sm text-fog transition hover:bg-white/[0.06] hover:text-mist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/70"
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          Back to country
+        </button>
+      )}
+
       <div className="flex items-start gap-3">
         <PlaceIcon kind={place.kind} className="mt-0.5 size-11 rounded-2xl" />
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-fog">{KIND_LABEL[place.kind]}</p>
+          <p className="text-xs text-fog">{typeLabel ?? KIND_LABEL[place.kind]}</p>
           <h2 className="break-words text-lg font-semibold leading-snug tracking-tight text-mist">{place.name || "Selected location"}</h2>
           {place.subtitle && <p className="mt-0.5 break-words text-sm text-fog">{place.subtitle}</p>}
         </div>
@@ -128,6 +151,25 @@ export function LocationPanel({ selection, hiddenOnMobile, onFlyHere, onClose }:
       {!loading && !error && place.kind === "pin" && !place.subtitle && place.name === "Dropped pin" && (
         <p className="mt-3 text-sm text-fog">No address data here. This is probably open ocean or a remote area.</p>
       )}
+
+      {description && <p className="mt-3 px-1 text-sm leading-relaxed text-mist/90">{description}</p>}
+
+      {countryLinks && countryLinks.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5 px-1" aria-label="Countries">
+          {countryLinks.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onOpenCountry(c.id)}
+              className="rounded-full border border-teal/30 bg-teal/10 px-3 py-1.5 text-sm text-teal-soft transition hover:bg-teal/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/70"
+            >
+              {c.flag} {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {wiki && <WikiSummary key={`${wiki.title}|${wiki.alt ?? ""}`} title={wiki.title} alt={wiki.alt} />}
 
       <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-3">
         <div className="flex items-start justify-between gap-2">
@@ -175,6 +217,8 @@ export function LocationPanel({ selection, hiddenOnMobile, onFlyHere, onClose }:
           OpenStreetMap
         </a>
       </div>
+
+      {dataNote && !attribution && <p className="mt-3 px-1 text-[11px] leading-snug text-fog/90">Data: {dataNote}</p>}
 
       {attribution && (
         <p className="mt-3 px-1 text-[11px] leading-snug text-fog/90">

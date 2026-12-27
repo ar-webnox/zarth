@@ -1,6 +1,6 @@
 "use client";
 
-import { House, Maximize, Minimize, Minus, Plus, Rotate3d, SlidersHorizontal } from "lucide-react";
+import { House, Layers, Maximize, Minimize, Minus, Plus, Rotate3d, SlidersHorizontal } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
 import { useGlobeSnapshot } from "@/hooks/useGlobeSnapshot";
 import type { GlobeController } from "@/lib/cesium/controller";
@@ -11,6 +11,9 @@ interface GlobeControlsProps {
   settingsOpen: boolean;
   settingsButtonRef: React.RefObject<HTMLButtonElement | null>;
   onToggleSettings: () => void;
+  layersOpen: boolean;
+  layersButtonRef: React.RefObject<HTMLButtonElement | null>;
+  onToggleLayers: () => void;
 }
 
 function Divider() {
@@ -58,6 +61,9 @@ export function GlobeControls({
   settingsOpen,
   settingsButtonRef,
   onToggleSettings,
+  layersOpen,
+  layersButtonRef,
+  onToggleLayers,
 }: GlobeControlsProps) {
   const disabled = !controller;
 
@@ -80,6 +86,17 @@ export function GlobeControls({
         <House className="size-5" />
       </IconButton>
       <TiltButton controller={controller} />
+      <IconButton
+        ref={layersButtonRef}
+        label="Map layers"
+        pressed={layersOpen}
+        aria-expanded={layersOpen}
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={onToggleLayers}
+      >
+        <Layers className="size-5" />
+      </IconButton>
       <Divider />
       {fullscreen.supported && (
         <IconButton

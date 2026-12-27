@@ -18,3 +18,4 @@
 *.tsbuildinfo
 next-env.d.ts
 npm-debug.log*
+.geodata-cache/

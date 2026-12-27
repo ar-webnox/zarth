@@ -14,6 +14,11 @@ const nextConfig: NextConfig = {
     return [
       { source: "/(.*)", headers: securityHeaders },
       {
+        // Geographic datasets change rarely; let browsers reuse them.
+        source: "/data/geo/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      },
+      {
         // The service worker must always be revalidated so updates roll out.
         source: "/sw.js",
         headers: [

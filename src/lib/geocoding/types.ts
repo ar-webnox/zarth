@@ -10,6 +10,11 @@ export type PlaceKind =
   | "landmark"
   | "natural"
   | "water"
+  | "mountain"
+  | "river"
+  | "lake"
+  | "island"
+  | "continent"
   | "address"
   | "pin"
   | "place";

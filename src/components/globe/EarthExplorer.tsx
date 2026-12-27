@@ -9,12 +9,14 @@ import { useSettings } from "@/hooks/useSettings";
 import type { SearchBias } from "@/hooks/usePlaceSearch";
 import type { GlobeController } from "@/lib/cesium/controller";
 import type { LoadStatus } from "@/lib/cesium/types";
-import { reversePlace } from "@/lib/geocoding/client";
 import type { Place } from "@/lib/geocoding/types";
-import { searchHistory } from "@/lib/places/history";
-import { reverseZoomForAltitude } from "@/lib/places/format";
+import type { GeoItem } from "@/lib/geo/types";
+import { useGeoExplorer } from "@/hooks/useGeoExplorer";
+import { ContinentCard } from "@/components/geo/ContinentCard";
+import { CountryCard } from "@/components/geo/CountryCard";
+import { LayersPanel } from "@/components/geo/LayersPanel";
 import { GlobeControls } from "./GlobeControls";
-import { LocationPanel, type LocationSelection } from "./LocationPanel";
+import { LocationPanel } from "./LocationPanel";
 import { LoadingScreen } from "./LoadingScreen";
 import { SettingsPanel } from "./SettingsPanel";
 import { StatusBar } from "./StatusBar";
@@ -29,18 +31,21 @@ export function EarthExplorer() {
   const creditRef = useRef<HTMLDivElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const reverseAbort = useRef<AbortController | null>(null);
+  const layersButtonRef = useRef<HTMLButtonElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
 
   const [controller, setController] = useState<GlobeController | null>(null);
   const [status, setStatus] = useState<LoadStatus>(INITIAL_STATUS);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [selection, setSelection] = useState<LocationSelection | null>(null);
+  const [layersOpen, setLayersOpen] = useState(false);
 
   const { settings, update, reset } = useSettings();
   const fullscreen = useFullscreen(rootRef);
   const install = useInstallPrompt();
+  const explorer = useGeoExplorer(controller, tooltipRef);
+  const { selection, countries, selectPlace, selectCountry, selectItem, selectContinent, clear } = explorer;
 
   const handleReady = useCallback((next: GlobeController | null) => {
     setController(next);
@@ -65,80 +70,15 @@ export function EarthExplorer() {
     return { lat: snap.latitude, lon: snap.longitude };
   }, [controller]);
 
-  const clearSelection = useCallback(() => {
-    reverseAbort.current?.abort();
-    setSelection(null);
-    controller?.setMarker(null);
-  }, [controller]);
-
   const handleSelectPlace = useCallback(
     (place: Place) => {
-      reverseAbort.current?.abort();
       setSettingsOpen(false);
+      setLayersOpen(false);
       setMobileSearchOpen(false);
-      setSelection({ place });
-      searchHistory.add(place);
-      controller?.setMarker({ latitude: place.latitude, longitude: place.longitude, label: place.name });
-      controller?.flyToPlace(place);
+      void selectPlace(place);
     },
-    [controller],
+    [selectPlace],
   );
-
-  // Clicking or tapping the globe drops a pin and identifies the spot.
-  const handlePick = useCallback(
-    async ({ latitude, longitude }: { latitude: number; longitude: number }) => {
-      if (!controller) return;
-      reverseAbort.current?.abort();
-      const abort = new AbortController();
-      reverseAbort.current = abort;
-
-      const base: Place = {
-        id: `pin:${latitude.toFixed(4)},${longitude.toFixed(4)}`,
-        name: "Dropped pin",
-        subtitle: "",
-        kind: "pin",
-        latitude,
-        longitude,
-        source: "globe",
-      };
-      setSettingsOpen(false);
-      setSelection({ place: base, loading: true });
-      controller.setMarker({ latitude, longitude, pin: true });
-
-      try {
-        const zoom = reverseZoomForAltitude(controller.getSnapshot().altitude);
-        const { place } = await reversePlace(latitude, longitude, zoom, abort.signal);
-        if (abort.signal.aborted) return;
-        if (!place) return setSelection({ place: base });
-        setSelection({
-          place: {
-            ...base,
-            name: place.name || base.name,
-            subtitle: place.subtitle,
-            country: place.country,
-            countryCode: place.countryCode,
-            region: place.region,
-            elevation: place.elevation,
-            population: place.population,
-            timezone: place.timezone,
-            osm: place.osm,
-            source: place.source,
-          },
-        });
-      } catch (error) {
-        if (abort.signal.aborted) return;
-        const message = error instanceof Error ? error.message : "Could not identify this location.";
-        setSelection({ place: base, error: message });
-      }
-    },
-    [controller],
-  );
-
-  useEffect(() => {
-    if (!controller) return;
-    controller.setPickHandler((pick) => void handlePick(pick));
-    return () => controller.setPickHandler(null);
-  }, [controller, handlePick]);
 
   const flyToSelection = useCallback(
     (place: Place) => {
@@ -147,6 +87,17 @@ export function EarthExplorer() {
     },
     [controller],
   );
+
+  // A new selection takes over from any open tool panel.
+  useEffect(() => {
+    if (!selection) return;
+    setSettingsOpen(false);
+    setLayersOpen(false);
+  }, [selection]);
+
+  const flyToCountry = useCallback((id: string) => void selectCountry(id), [selectCountry]);
+  const openItem = useCallback((item: GeoItem, returnTo: string) => selectItem(item, { returnTo }), [selectItem]);
+  const focusItems = useCallback((items: GeoItem[]) => void controller?.geo.setFocus(items), [controller]);
 
   const focusSearch = useCallback(() => {
     if (window.matchMedia("(min-width: 768px)").matches) searchInputRef.current?.focus();
@@ -202,8 +153,19 @@ export function EarthExplorer() {
   }, [controller, focusSearch]);
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
-  const toggleSettings = useCallback(() => setSettingsOpen((open) => !open), []);
-  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const toggleSettings = useCallback(() => {
+    setLayersOpen(false);
+    setSettingsOpen((open) => !open);
+  }, []);
+  const toggleLayers = useCallback(() => {
+    setSettingsOpen(false);
+    setLayersOpen((open) => !open);
+  }, []);
+  const closeLayers = useCallback(() => setLayersOpen(false), []);
+  const openSettings = useCallback(() => {
+    setLayersOpen(false);
+    setSettingsOpen(true);
+  }, []);
 
   return (
     <div ref={rootRef} className="relative h-dvh w-full overflow-hidden bg-abyss">
@@ -232,16 +194,61 @@ export function EarthExplorer() {
         settingsOpen={settingsOpen}
         settingsButtonRef={settingsButtonRef}
         onToggleSettings={toggleSettings}
+        layersOpen={layersOpen}
+        layersButtonRef={layersButtonRef}
+        onToggleLayers={toggleLayers}
       />
 
-      {selection && (
+      {selection?.type === "place" && (
         <LocationPanel
           selection={selection}
-          hiddenOnMobile={settingsOpen}
+          hiddenOnMobile={settingsOpen || layersOpen}
           onFlyHere={flyToSelection}
-          onClose={clearSelection}
+          onOpenCountry={flyToCountry}
+          onBack={selection.returnTo ? () => void selectCountry(selection.returnTo!, { fly: false }) : undefined}
+          onClose={clear}
         />
       )}
+      {selection?.type === "country" && countries && (
+        <CountryCard
+          countries={countries}
+          id={selection.id}
+          hiddenOnMobile={settingsOpen || layersOpen}
+          onClose={clear}
+          onFly={flyToCountry}
+          onSelectItem={openItem}
+          onSelectCountry={flyToCountry}
+          onSelectContinent={selectContinent}
+          onFocusItems={focusItems}
+        />
+      )}
+      {selection?.type === "continent" && (
+        <ContinentCard
+          name={selection.name}
+          countries={countries}
+          hiddenOnMobile={settingsOpen || layersOpen}
+          onSelectCountry={flyToCountry}
+          onClose={clear}
+        />
+      )}
+
+      <LayersPanel
+        open={layersOpen}
+        layers={explorer.layers}
+        status={explorer.status}
+        returnFocusRef={layersButtonRef}
+        onToggle={explorer.toggleLayer}
+        onRetry={explorer.retryLayers}
+        onContinent={selectContinent}
+        onClose={closeLayers}
+      />
+
+      {/* Name of whatever is under the mouse; positioned imperatively to avoid re-renders. */}
+      <div
+        ref={tooltipRef}
+        aria-hidden="true"
+        className="glass pointer-events-none absolute left-0 top-0 z-10 max-w-[14rem] truncate rounded-lg px-2.5 py-1.5 text-sm text-mist opacity-0 transition-opacity"
+      />
 
       <StatusBar controller={controller} creditRef={creditRef} />
 
