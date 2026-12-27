@@ -1,10 +1,13 @@
 "use client";
 
-import type { RefObject } from "react";
+import { Check, Copy } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { IconButton } from "@/components/ui/IconButton";
 import { useGlobeSnapshot } from "@/hooks/useGlobeSnapshot";
 import type { GlobeController } from "@/lib/cesium/controller";
 import { cn } from "@/lib/cn";
 import { formatAltitude, formatHeading, formatLatitude, formatLongitude } from "@/lib/format";
+import { formatCopyCoords, zoomLevelName } from "@/lib/places/format";
 
 interface StatusBarProps {
   controller: GlobeController | null;
@@ -18,6 +21,35 @@ function Readout({ label, value, className }: { label: string; value: string; cl
       <dt className="text-[11px] leading-none text-fog">{label}</dt>
       <dd className="mt-1 truncate text-sm font-medium tabular-nums text-mist">{value}</dd>
     </div>
+  );
+}
+
+/** Copies the coordinates under the screen centre. */
+function CopyCoordinates({ latitude, longitude }: { latitude: number | null; longitude: number | null }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+
+  return (
+    <IconButton
+      label={copied ? "Coordinates copied" : "Copy view coordinates"}
+      tooltipSide="top"
+      disabled={latitude === null || longitude === null}
+      className="size-9"
+      onClick={async () => {
+        if (latitude === null || longitude === null) return;
+        try {
+          await navigator.clipboard.writeText(formatCopyCoords(latitude, longitude));
+          setCopied(true);
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), 1800);
+        } catch {
+          /* clipboard blocked: nothing to do */
+        }
+      }}
+    >
+      {copied ? <Check className="size-4 text-teal-soft" /> : <Copy className="size-4" />}
+    </IconButton>
   );
 }
 
@@ -46,9 +78,13 @@ export function StatusBar({ controller, creditRef }: StatusBarProps) {
             className="hidden min-w-[5.5rem] sm:block"
           />
           <Readout label="Heading" value={ready ? formatHeading(snapshot.heading) : "–"} className="hidden md:block" />
+          <Readout label="Zoom level" value={ready ? zoomLevelName(snapshot.altitude) : "–"} className="hidden lg:block" />
         </dl>
 
         <div className="flex min-w-0 shrink items-center justify-end gap-3 text-right">
+          <span className="hidden sm:inline-flex">
+            <CopyCoordinates latitude={snapshot.latitude} longitude={snapshot.longitude} />
+          </span>
           <div className="hidden min-w-0 sm:block">
             <p className="text-[11px] leading-none text-fog">Imagery</p>
             <p className={cn("mt-1 truncate text-sm font-medium", snapshot.imageryFellBack ? "text-gold-soft" : "text-mist")}>

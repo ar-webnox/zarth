@@ -9,6 +9,7 @@ const EMPTY: Telemetry = {
   latitude: null,
   longitude: null,
   heading: 0,
+  pitch: -90,
   imageryLabel: "",
   imageryFellBack: false,
 };

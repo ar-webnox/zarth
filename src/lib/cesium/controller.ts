@@ -1,5 +1,6 @@
 import type * as CesiumModule from "cesium";
 import { globeConfig } from "@/lib/config";
+import type { Place, PlaceKind } from "@/lib/geocoding/types";
 import { createBaseImagery, type BaseImagery } from "./imagery";
 import { loadCesium } from "./loader";
 import type { CesiumNamespace, GlobeSettings, LoadStatus, Telemetry } from "./types";
@@ -12,6 +13,30 @@ const IMAGERY_FAILURE_WINDOW_MS = 10_000;
 const IMAGERY_FAILURE_LIMIT = 10;
 
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
+
+/** Camera altitude (metres) used per kind of place: default and the range an extent-fit is allowed to use. */
+const PLACE_ALTITUDE: Record<PlaceKind, { def: number; min: number; max: number }> = {
+  country: { def: 3_500_000, min: 300_000, max: 18_000_000 },
+  region: { def: 600_000, min: 60_000, max: 4_000_000 },
+  city: { def: 35_000, min: 8_000, max: 150_000 },
+  town: { def: 18_000, min: 5_000, max: 80_000 },
+  village: { def: 7_000, min: 2_000, max: 30_000 },
+  district: { def: 7_000, min: 1_500, max: 30_000 },
+  landmark: { def: 1_800, min: 600, max: 15_000 },
+  natural: { def: 20_000, min: 3_000, max: 400_000 },
+  water: { def: 2_500_000, min: 20_000, max: 12_000_000 },
+  address: { def: 900, min: 400, max: 3_000 },
+  pin: { def: 25_000, min: 2_000, max: 60_000 },
+  place: { def: 25_000, min: 2_000, max: 300_000 },
+};
+
+/** Pitches steeper than this (about -77°) count as "top-down". */
+const STEEP_PITCH = -1.35;
+
+export interface GlobePick {
+  latitude: number;
+  longitude: number;
+}
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export interface CreateOptions {
@@ -46,6 +71,8 @@ export class GlobeController {
   private imagery: BaseImagery;
   private imageryFailures: number[] = [];
   private degrading = false;
+  private pickHandler: ((pick: GlobePick) => void) | null = null;
+  private markerRaf = 0;
 
   private constructor(
     private readonly Cesium: CesiumNamespace,
@@ -61,6 +88,7 @@ export class GlobeController {
       latitude: null,
       longitude: null,
       heading: 0,
+      pitch: -90,
       imageryLabel: imagery.label,
       imageryFellBack: imagery.fellBack,
     };
@@ -200,6 +228,138 @@ export class GlobeController {
     });
   }
 
+  /** Smoothly flies to a searched place, framing its extent when it has one. */
+  flyToPlace(place: Place) {
+    if (this.destroyed) return;
+    const { Cesium, viewer } = this;
+    const { camera } = viewer;
+    const destination = this.destinationForPlace(place);
+    const from = camera.positionWC;
+    const angle = Cesium.Cartesian3.angleBetween(from, destination);
+    const fromH = camera.positionCartographic.height;
+    const toH = Cesium.Cartographic.fromCartesian(destination).height;
+    const duration = clamp(1.8 + angle * 2.4 + Math.abs(Math.log10(toH / Math.max(fromH, 1))) * 0.5, 2, 6);
+
+    this.flying = true;
+    this.cancelZoom();
+    camera.cancelFlight();
+    camera.flyTo({
+      destination,
+      orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+      duration,
+      easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+      complete: () => {
+        this.flying = false;
+      },
+      cancel: () => {
+        this.flying = false;
+      },
+    });
+  }
+
+  /** Shows (or clears) the highlighted location marker. */
+  setMarker(marker: { latitude: number; longitude: number; label?: string; pin?: boolean } | null) {
+    if (this.destroyed || this.viewer.isDestroyed()) return;
+    const { Cesium, viewer } = this;
+    viewer.entities.removeAll();
+    if (marker) {
+      const position = Cesium.Cartesian3.fromDegrees(marker.longitude, marker.latitude);
+      const gold = Cesium.Color.fromCssColorString("#d6b25e");
+      const teal = Cesium.Color.fromCssColorString("#2fd3c3");
+      viewer.entities.add({
+        position,
+        point: {
+          pixelSize: 30,
+          color: (marker.pin ? gold : teal).withAlpha(0.22),
+          outlineColor: (marker.pin ? gold : teal).withAlpha(0.55),
+          outlineWidth: 1.5,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+      viewer.entities.add({
+        position,
+        point: {
+          pixelSize: 11,
+          color: gold,
+          outlineColor: Cesium.Color.fromCssColorString("#07111f"),
+          outlineWidth: 2.5,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        label: marker.label
+          ? {
+              text: marker.label.length > 34 ? `${marker.label.slice(0, 33)}…` : marker.label,
+              font: "600 15px 'Instrument Sans Variable', system-ui, sans-serif",
+              fillColor: Cesium.Color.fromCssColorString("#e7eef7"),
+              outlineColor: Cesium.Color.fromCssColorString("#04080f"),
+              outlineWidth: 4,
+              style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+              verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+              pixelOffset: new Cesium.Cartesian2(0, -18),
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            }
+          : undefined,
+      });
+    }
+    // Entities are drawn on the frame after they are created; request two renders.
+    cancelAnimationFrame(this.markerRaf);
+    viewer.scene.requestRender();
+    this.markerRaf = requestAnimationFrame(() => {
+      if (!this.destroyed && !viewer.isDestroyed()) viewer.scene.requestRender();
+    });
+  }
+
+  /** Registers the callback for clicks/taps on the globe surface (pass null to disable). */
+  setPickHandler(handler: ((pick: GlobePick) => void) | null) {
+    this.pickHandler = handler;
+  }
+
+  /** Flies to a bare coordinate at the given altitude. */
+  flyToCoordinate(latitude: number, longitude: number, altitude: number) {
+    this.flyToPlace({
+      id: "coordinate",
+      name: "",
+      subtitle: "",
+      kind: "place",
+      latitude,
+      longitude,
+      altitude,
+      source: "globe",
+    });
+  }
+
+  /** Toggles between a top-down view and a 45° tilted view of the point at the screen centre. */
+  toggleTilt() {
+    const nextPitch = this.viewer.camera.pitch < STEEP_PITCH ? this.Cesium.Math.toRadians(-45) : -Math.PI / 2;
+    this.reorient(0, nextPitch, 1.1);
+  }
+
+  /** Rotates the view around the point at the screen centre by `degrees` (positive = clockwise). */
+  rotateBy(degrees: number) {
+    this.reorient(this.Cesium.Math.toRadians(degrees), undefined, 0.6);
+  }
+
+  private reorient(headingDelta: number, pitch: number | undefined, duration: number) {
+    if (this.destroyed) return;
+    const { Cesium, viewer } = this;
+    const { camera, canvas, scene } = viewer;
+    const centre = new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
+    const target = camera.pickEllipsoid(centre, scene.globe.ellipsoid);
+    if (!target) return;
+    const range = Cesium.Cartesian3.distance(camera.positionWC, target);
+    this.flying = true;
+    this.cancelZoom();
+    camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 0), {
+      offset: new Cesium.HeadingPitchRange(camera.heading + headingDelta, pitch ?? camera.pitch, range),
+      duration,
+      complete: () => {
+        this.flying = false;
+      },
+      cancel: () => {
+        this.flying = false;
+      },
+    });
+  }
+
   zoomIn() {
     this.zoomBy("in");
   }
@@ -223,6 +383,7 @@ export class GlobeController {
     cancelAnimationFrame(this.rotateRaf);
     cancelAnimationFrame(this.zoomRaf);
     cancelAnimationFrame(this.resizeRaf);
+    cancelAnimationFrame(this.markerRaf);
     if (this.telemetryTimer) clearTimeout(this.telemetryTimer);
     this.disposers.forEach((dispose) => {
       try {
@@ -240,7 +401,7 @@ export class GlobeController {
 
   private configureScene() {
     const { Cesium, viewer } = this;
-    const { scene } = viewer;
+    const { scene, camera } = viewer;
 
     scene.backgroundColor = Cesium.Color.fromCssColorString("#03070f");
     scene.globe.baseColor = Cesium.Color.fromCssColorString("#06121f");
@@ -257,9 +418,21 @@ export class GlobeController {
     controller.inertiaZoom = 0.82;
 
     // Double-click would try to track an entity; there are none in Stage 1.
-    viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(
-      Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK,
-    );
+    const handler = viewer.cesiumWidget.screenSpaceEventHandler;
+    handler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+
+    // A click (not a drag) on the globe reports the surface point under the pointer.
+    handler.setInputAction((movement: { position: CesiumModule.Cartesian2 }) => {
+      if (!this.pickHandler) return;
+      const ray = camera.getPickRay(movement.position);
+      const hit = ray ? scene.globe.pick(ray, scene) : undefined;
+      if (!hit) return;
+      const c = Cesium.Cartographic.fromCartesian(hit);
+      this.pickHandler({
+        latitude: Cesium.Math.toDegrees(c.latitude),
+        longitude: Cesium.Math.toDegrees(c.longitude),
+      });
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
   }
 
@@ -395,6 +568,37 @@ export class GlobeController {
     return this.Cesium.Cartesian3.fromDegrees(longitude, latitude, this.homeHeight() * heightMultiplier);
   }
 
+  private destinationForPlace(place: Place): CesiumModule.Cartesian3 {
+    const { Cesium, viewer } = this;
+    const range = PLACE_ALTITUDE[place.kind];
+    let latitude = place.latitude;
+    let longitude = place.longitude;
+    let height = place.altitude ?? range.def;
+
+    if (place.extent && place.altitude === undefined) {
+      const [w, s, e, n] = place.extent;
+      const rect = Cesium.Rectangle.fromDegrees(w, s, e, n);
+      // Breathing room around the area so it is not edge to edge.
+      const pad = 0.12;
+      const lonSpan = rect.east >= rect.west ? rect.east - rect.west : rect.east + 2 * Math.PI - rect.west;
+      const padded = new Cesium.Rectangle(
+        rect.west - lonSpan * pad,
+        Math.max(rect.south - (rect.north - rect.south) * pad, -Math.PI / 2),
+        rect.east + lonSpan * pad,
+        Math.min(rect.north + (rect.north - rect.south) * pad, Math.PI / 2),
+      );
+      const fit = viewer.camera.getRectangleCameraCoordinates(padded);
+      height = Cesium.Cartographic.fromCartesian(fit).height;
+      if (place.kind === "country" || place.kind === "region" || place.kind === "water") {
+        const centre = Cesium.Rectangle.center(rect);
+        latitude = Cesium.Math.toDegrees(centre.latitude);
+        longitude = Cesium.Math.toDegrees(centre.longitude);
+      }
+    }
+
+    return Cesium.Cartesian3.fromDegrees(longitude, latitude, clamp(height, range.min, range.max));
+  }
+
   private placeCameraForIntro() {
     this.viewer.camera.setView({
       destination: this.homeDestination(2.3),
@@ -515,6 +719,7 @@ export class GlobeController {
 
     const altitude = camera.positionCartographic.height;
     const heading = Cesium.Math.toDegrees(camera.heading);
+    const pitch = Cesium.Math.toDegrees(camera.pitch);
     const centre = new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
     const surface = camera.pickEllipsoid(centre, scene.globe.ellipsoid);
 
@@ -532,12 +737,13 @@ export class GlobeController {
       Math.abs(prev.altitude - altitude) < 1 &&
       prev.latitude === latitude &&
       prev.longitude === longitude &&
-      Math.abs(prev.heading - normalisedHeading) < 0.05
+      Math.abs(prev.heading - normalisedHeading) < 0.05 &&
+      Math.abs(prev.pitch - pitch) < 0.2
     ) {
       return;
     }
 
-    this.snapshot = { ...prev, altitude, latitude, longitude, heading: normalisedHeading };
+    this.snapshot = { ...prev, altitude, latitude, longitude, heading: normalisedHeading, pitch };
     this.emit();
   }
 

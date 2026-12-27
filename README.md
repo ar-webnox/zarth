@@ -2,14 +2,14 @@
 
 A premium, installable 3D Earth explorer built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS** and **CesiumJS**.
 
-This repository is **Stage 1: the foundation**. It ships a polished, working globe, a complete interface shell, real brand assets and a PWA base. Search, layers and data features are intentionally left for later stages.
+This repository is **Stage 1: the foundation**. It ships a polished, working globe, a complete interface shell, real brand assets and a PWA base. Stage 2 adds place search and navigation (see below). Layers and data features are intentionally left for later stages.
 
 ## What's in Stage 1
 
 - Real interactive CesiumJS globe: drag to rotate, scroll or pinch to zoom, touch gestures, smooth camera flights
 - Satellite imagery with **no API key required**, plus an automatic offline fallback
 - Space background, optional atmosphere (off by default) and day/night lighting
-- Premium glass interface: top navigation, search placeholder, globe controls, status panel, settings
+- Premium glass interface: top navigation, place search, globe controls, status panel, settings
 - Working controls: zoom in/out, reset view, reset to north (compass), fullscreen, settings
 - Loading screen driven by real load progress
 - Live status panel: altitude, latitude, longitude, heading, imagery source, data attribution
@@ -95,6 +95,7 @@ zarth/
    │  ├─ globe/           EarthExplorer, GlobeCanvas, GlobeControls, StatusBar,
    │  │                   SettingsPanel, LoadingScreen
    │  ├─ layout/          TopNav, SearchBar
+   │  ├─ search/          SearchResults, SearchSheet (phones), PlaceIcon
    │  ├─ pwa/             ServiceWorkerRegister
    │  └─ ui/              IconButton, Switch, Segmented
    ├─ hooks/              useSettings, useFullscreen, useInstallPrompt, useGlobeSnapshot
@@ -104,6 +105,40 @@ zarth/
       ├─ format.ts        number and coordinate formatting
       └─ cn.ts
 ```
+
+## Stage 2: search and navigation
+
+- **Global place search** for countries, cities, towns, landmarks and natural features, with autocomplete, keyboard navigation and highlighted matches.
+- **Fly to a result.** The camera frames the place's extent (a whole country or just a landmark) and a marker is dropped. Flight time scales with distance.
+- **Location panel** with name, type, region and country, decimal and DMS coordinates (copyable), elevation/population/time zone when the provider has them, area size and a link to OpenStreetMap.
+- **Click or tap the globe** to drop a pin; the spot is identified by reverse geocoding.
+- **Search history**: the last 8 places you flew to, stored only in your browser (`localStorage`), removable one by one or all at once.
+- **Explore shortcuts**: countries, cities and landmarks you can fly to without typing. They also work offline.
+- **Navigation**: live camera coordinates, altitude, zoom level name (Planet, Continent, Country, Region, City, District, Street), compass (reset north), tilt toggle and rotation.
+- **Mobile**: a full-screen search sheet with large touch targets and 16 px input text (no iOS zoom).
+
+Keyboard shortcuts (when not typing): `/` or `Ctrl/Cmd+K` search, `+` `-` zoom, `H` home view, `N` north, `T` tilt, `[` `]` rotate.
+
+### How search works
+
+Browsers never call the geocoders directly. They call `/api/geocode` and `/api/reverse`, small server routes that add caching, rate limiting, an identifying User-Agent and provider fallback. No API key is needed and any key you add later stays on the server.
+
+| Request | Provider order | Why |
+| --- | --- | --- |
+| Type-ahead suggestions | Photon, then Open-Meteo | Photon is built for autocomplete. Nominatim's public policy forbids it, so it is never used per keystroke. |
+| Enter / explicit search | Nominatim, then Photon, then Open-Meteo | Nominatim is allowed for single explicit searches (throttled to 1 per second). |
+| Click on globe (reverse) | Photon or Nominatim by zoom level | Coarse zoom asks for a country/region, fine zoom for a place. |
+
+Resilience:
+
+- A provider that errors or returns 429 is paused for a short cooldown and the next one answers.
+- Each visitor is limited to 45 searches and 20 lookups per minute (best effort per server instance), with `Retry-After` and a visible countdown that retries once automatically.
+- Results are cached for 10 minutes on the server and per session in the browser; requests are debounced and stale ones cancelled.
+- If every service is down or you are offline, the search box falls back to the built-in popular places and says so.
+
+Attribution is shown in the results footer and the location panel: © OpenStreetMap contributors (ODbL) for Photon and Nominatim and Open-Meteo / GeoNames (CC BY 4.0).
+
+Server-only variables (see `.env.example`): `GEOCODER_CONTACT_EMAIL`, `GEOCODER_PROVIDERS`, `PHOTON_URL`, `NOMINATIM_URL`, `OPEN_METEO_GEOCODING_URL`. None of them are exposed to the browser.
 
 ## How the globe is wired
 
@@ -153,7 +188,7 @@ All assets come from `scripts/generate-assets.mjs` (`npm run assets`). The wordm
 
 ## Known limitations (Stage 1)
 
-- Search is a visible placeholder by design. It is wired for Stage 2 through `SearchBar` props (`disabled`, `onSearch`).
+- Place search relies on free public services (see below). They are rate limited and offered without a service-level guarantee; use your own Photon/Nominatim instance for heavy production traffic.
 - The fullscreen control is hidden on browsers without the Fullscreen API (notably iPhone Safari).
 - Day/night lighting uses the sun position at the moment it is switched on; it does not animate in real time.
 - Default imagery depends on Esri's public service. For commercial production, use `ion` or `custom` with a provider you have an agreement with.

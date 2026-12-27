@@ -1,6 +1,6 @@
 "use client";
 
-import { House, Maximize, Minimize, Minus, Plus, SlidersHorizontal } from "lucide-react";
+import { House, Maximize, Minimize, Minus, Plus, Rotate3d, SlidersHorizontal } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
 import { useGlobeSnapshot } from "@/hooks/useGlobeSnapshot";
 import type { GlobeController } from "@/lib/cesium/controller";
@@ -35,6 +35,23 @@ function Compass({ controller }: { controller: GlobeController | null }) {
   );
 }
 
+/** Tilts the view for a 3D look at the terrain; only useful once the camera is reasonably close. */
+function TiltButton({ controller }: { controller: GlobeController | null }) {
+  const { altitude, pitch } = useGlobeSnapshot(controller);
+  const tilted = pitch > -77;
+  const available = tilted || altitude < 4_000_000;
+  return (
+    <IconButton
+      label={tilted ? "Top-down view" : available ? "Tilt view" : "Tilt view (zoom in first)"}
+      pressed={tilted}
+      disabled={!controller || !available}
+      onClick={() => controller?.toggleTilt()}
+    >
+      <Rotate3d className="size-5" />
+    </IconButton>
+  );
+}
+
 export function GlobeControls({
   controller,
   fullscreen,
@@ -62,6 +79,7 @@ export function GlobeControls({
       <IconButton label="Reset view" disabled={disabled} onClick={() => controller?.flyHome()}>
         <House className="size-5" />
       </IconButton>
+      <TiltButton controller={controller} />
       <Divider />
       {fullscreen.supported && (
         <IconButton

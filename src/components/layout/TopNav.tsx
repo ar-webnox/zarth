@@ -1,10 +1,13 @@
 "use client";
 
-import { Download, Menu, SlidersHorizontal, X } from "lucide-react";
+import { Download, Menu, Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Logo } from "@/components/brand/Logo";
+import { SearchSheet } from "@/components/search/SearchSheet";
 import { IconButton } from "@/components/ui/IconButton";
+import type { SearchBias } from "@/hooks/usePlaceSearch";
+import type { Place } from "@/lib/geocoding/types";
 import { siteConfig } from "@/lib/config";
 import { SearchBar } from "./SearchBar";
 
@@ -12,10 +15,37 @@ interface TopNavProps {
   canInstall: boolean;
   onInstall: () => void;
   onOpenSettings: () => void;
+  onSelectPlace: (place: Place) => void;
+  getBias?: () => SearchBias | null;
+  /** Desktop search field, so a keyboard shortcut can focus it. */
+  searchInputRef: RefObject<HTMLInputElement | null>;
+  /** Phone search sheet (owned by the parent so shortcuts can open it). */
+  mobileSearchOpen: boolean;
+  onMobileSearchOpenChange: (open: boolean) => void;
 }
 
-export function TopNav({ canInstall, onInstall, onOpenSettings }: TopNavProps) {
+export function TopNav({
+  canInstall,
+  onInstall,
+  onOpenSettings,
+  onSelectPlace,
+  getBias,
+  searchInputRef,
+  mobileSearchOpen,
+  onMobileSearchOpenChange,
+}: TopNavProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
+  const wasSearchOpen = useRef(false);
+
+  // Give focus back to the search button when the phone sheet closes.
+  useEffect(() => {
+    if (mobileSearchOpen) wasSearchOpen.current = true;
+    else if (wasSearchOpen.current) {
+      wasSearchOpen.current = false;
+      searchTrigger.current?.focus({ preventScroll: true });
+    }
+  }, [mobileSearchOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -40,7 +70,7 @@ export function TopNav({ canInstall, onInstall, onOpenSettings }: TopNavProps) {
         </Link>
 
         <div className="hidden md:block">
-          <SearchBar />
+          <SearchBar onSelect={onSelectPlace} getBias={getBias} inputRef={searchInputRef} />
         </div>
 
         <div className="flex items-center justify-end gap-1">
@@ -54,6 +84,20 @@ export function TopNav({ canInstall, onInstall, onOpenSettings }: TopNavProps) {
               Install {siteConfig.name}
             </button>
           )}
+          <span className="md:hidden">
+            <IconButton
+              ref={searchTrigger}
+              label="Search places"
+              tooltipSide="bottom"
+              hideTooltip
+              onClick={() => {
+                setMenuOpen(false);
+                onMobileSearchOpenChange(true);
+              }}
+            >
+              <Search className="size-5" />
+            </IconButton>
+          </span>
           <span className="md:hidden">
             <IconButton
               label={menuOpen ? "Close menu" : "Open menu"}
@@ -83,8 +127,7 @@ export function TopNav({ canInstall, onInstall, onOpenSettings }: TopNavProps) {
             aria-label="Menu"
             className="glass pointer-events-auto mx-auto mt-2 max-w-[1600px] animate-sheet-in rounded-2xl p-3 md:hidden"
           >
-            <SearchBar />
-            <ul className="mt-2 grid gap-1">
+            <ul className="grid gap-1">
               <li>
                 <button
                   type="button"
@@ -116,6 +159,19 @@ export function TopNav({ canInstall, onInstall, onOpenSettings }: TopNavProps) {
             </ul>
           </nav>
         </>
+      )}
+
+      {mobileSearchOpen && (
+        <div className="pointer-events-auto">
+          <SearchSheet
+            getBias={getBias}
+            onClose={() => onMobileSearchOpenChange(false)}
+            onSelect={(place) => {
+              onMobileSearchOpenChange(false);
+              onSelectPlace(place);
+            }}
+          />
+        </div>
       )}
     </header>
   );

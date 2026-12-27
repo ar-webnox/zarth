@@ -26,6 +26,8 @@ export interface Telemetry {
   longitude: number | null;
   /** Compass heading in degrees, 0 = north. */
   heading: number;
+  /** Camera pitch in degrees: -90 looks straight down, 0 looks at the horizon. */
+  pitch: number;
   /** Human-readable name of the active base imagery. */
   imageryLabel: string;
   /** True when the preferred imagery failed and the offline fallback is active. */
