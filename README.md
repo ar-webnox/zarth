@@ -164,6 +164,30 @@ Boundaries are generalised, shown as Natural Earth draws them and imply no posit
 
 Optional server variable: `WIKIPEDIA_URL` (defaults to `https://en.wikipedia.org`).
 
+## Stage 4: realistic 3D Earth
+
+Open **Earth view** (map button in the globe controls).
+
+| Feature | Source | If it is unreachable |
+| --- | --- | --- |
+| Satellite | Esri World Imagery (or `NEXT_PUBLIC_IMAGERY_PROVIDER`) | Bundled Natural Earth II |
+| Street map | OpenStreetMap tiles | Bundled Natural Earth II |
+| Terrain map | Esri World Terrain Base | Bundled Natural Earth II |
+| Topographic | OpenTopoMap (CC-BY-SA) | Bundled Natural Earth II |
+| Dark map | CARTO Dark Matter | Darkened Natural Earth II |
+| 3D terrain | AWS "Terrain Tiles" elevation (Cesium World Terrain with an ion token) | Smooth globe, with a notice |
+| 3D buildings | OpenStreetMap footprints through Overpass (Cesium OSM Buildings with an ion token) | Notice and retry |
+| Night lights | NASA GIBS city lights (2012 composite) | Night side without lights |
+| Clouds | Community global cloud image from EUMETSAT data | Notice and retry |
+
+- **Terrain:** height exaggeration 1–3×, elevation colours or contour lines, ground elevation in the status bar and relief shortcuts (Everest, Grand Canyon, Matterhorn, Fuji). Tilt the view to see depth.
+- **Buildings:** load below 4 km for the area around the screen centre (about 1.6 km square). Heights come only from OpenStreetMap `height` or `building:levels`; buildings without either are drawn as flat slabs.
+- **Sky and light:** day/night with a time-of-day slider, atmospheric glow (off by default), stars, sun and moon.
+- **Grid:** latitude/longitude lines that refine as you zoom, with coordinates under the pointer.
+- All choices are remembered in the browser.
+
+**Before launching commercially:** the public OpenStreetMap, OpenTopoMap, CARTO, Esri, Overpass and cloud services each have usage policies and no uptime guarantee. Point the variables in `.env.example` at providers you have an agreement with.
+
 ## How the globe is wired
 
 - **Cesium stays out of the webpack bundle.** The prebuilt runtime is loaded on demand from `/cesium/Cesium.js` only when the globe mounts. This avoids every SSR and bundler conflict, keeps first-load JavaScript small (about 117 kB) and means nothing heavy is parsed before it is needed.

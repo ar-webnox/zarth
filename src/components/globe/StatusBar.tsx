@@ -78,6 +78,9 @@ export function StatusBar({ controller, creditRef }: StatusBarProps) {
             className="hidden min-w-[5.5rem] sm:block"
           />
           <Readout label="Heading" value={ready ? formatHeading(snapshot.heading) : "–"} className="hidden md:block" />
+          {snapshot.elevation !== null && (
+            <Readout label="Elevation" value={`${snapshot.elevation.toLocaleString("en-US")} m`} className="hidden sm:block" />
+          )}
           <Readout label="Zoom level" value={ready ? zoomLevelName(snapshot.altitude) : "–"} className="hidden lg:block" />
         </dl>
 

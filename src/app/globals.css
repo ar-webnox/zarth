@@ -115,3 +115,16 @@ body {
   text-align: right;
   color: inherit;
 }
+
+/* Short screens: tighten the control column so every button stays reachable. */
+@media (max-height: 700px) {
+  .globe-toolbar button {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+/* Light map styles: panels need a more solid backing to stay readable. */
+.light-basemap .glass {
+  background: rgba(8, 17, 31, 0.9);
+}

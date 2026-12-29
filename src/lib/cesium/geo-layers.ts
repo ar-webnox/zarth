@@ -19,6 +19,8 @@ const FONT = "'Instrument Sans Variable', system-ui, sans-serif";
 
 interface Marker {
   id: string;
+  /** Height the marker is currently drawn at (terrain). */
+  height: number;
   position: CesiumModule.Cartesian3;
   unit: CesiumModule.Cartesian3;
   rank: number;
@@ -92,6 +94,10 @@ export class GeoLayers {
   private removePreRender: () => void;
   private destroyed = false;
   private bordersWanted = false;
+  private borderData: Countries | null = null;
+  private borderDark = false;
+  private borderBuild = 0;
+  private elevated = false;
 
   constructor(
     private readonly Cesium: CesiumNamespace,
@@ -114,7 +120,7 @@ export class GeoLayers {
 
   /* ───────────── lines ───────────── */
 
-  private async buildLines(lines: [number, number][][], color: string, alpha: number, width: number) {
+  async buildLines(lines: [number, number][][], color: string, alpha: number, width: number) {
     const { Cesium, viewer } = this;
     const tint = Cesium.Color.fromCssColorString(color).withAlpha(alpha);
     const positions = (line: [number, number][]) => Cesium.Cartesian3.fromDegreesArray(line.flat());
@@ -140,16 +146,46 @@ export class GeoLayers {
     return collection;
   }
 
+  /** Dark borders for light map styles, light borders otherwise. */
+  setBorderTone(dark: boolean) {
+    if (dark === this.borderDark) return;
+    this.borderDark = dark;
+    if (this.borders) this.viewer.scene.primitives.remove(this.borders);
+    this.borders = null;
+    if (this.borderData) void this.setBorders(this.bordersWanted ? this.borderData : null);
+  }
+
+  /** With terrain on, markers sit on the ground instead of at sea level. */
+  setElevated(on: boolean) {
+    if (on === this.elevated) return;
+    this.elevated = on;
+    for (const group of this.groups.values()) {
+      for (const marker of group.markers) this.moveMarker(marker, 0);
+    }
+    this.invalidate();
+  }
+
+  private moveMarker(marker: Marker, height: number) {
+    if (Math.abs(marker.height - height) < 20) return;
+    marker.height = height;
+    const c = this.Cesium.Cartographic.fromCartesian(marker.position);
+    this.Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, height, undefined, marker.position);
+    if (marker.point) marker.point.position = marker.position;
+    if (marker.label) marker.label.position = marker.position;
+  }
+
   async setBorders(countries: Countries | null) {
     this.bordersWanted = Boolean(countries);
+    if (countries) this.borderData = countries;
+    const build = ++this.borderBuild;
     if (this.borders) {
       this.borders.show = this.bordersWanted;
       return this.invalidate();
     }
     if (!countries) return;
     const lines = countries.shapes.flatMap((c) => c.polygons.flatMap((poly) => poly.flatMap(borderRuns)));
-    const primitive = await this.buildLines(lines, "#e7eef7", 0.5, 1.2);
-    if (!primitive || this.destroyed || this.borders) return;
+    const primitive = await this.buildLines(lines, this.borderDark ? "#13263f" : "#e7eef7", this.borderDark ? 0.7 : 0.5, 1.2);
+    if (!primitive || this.destroyed || this.borders || build !== this.borderBuild) return;
     this.borders = this.viewer.scene.primitives.add(primitive);
     if (this.borders) this.borders.show = this.bordersWanted;
     this.invalidate();
@@ -182,7 +218,7 @@ export class GeoLayers {
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
           show: false,
         });
-        return { id: `country:${shape.id}`, position, unit: Cesium.Cartesian3.normalize(position, new Cesium.Cartesian3()), rank: shape.labelRank, chars: shape.name.length, label };
+        return { id: `country:${shape.id}`, height: 0, position, unit: Cesium.Cartesian3.normalize(position, new Cesium.Cartesian3()), rank: shape.labelRank, chars: shape.name.length, label };
       })
       .sort((a, b) => a.rank - b.rank);
     this.countryNames = { collection, markers };
@@ -252,7 +288,7 @@ export class GeoLayers {
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
         show: false,
       });
-      group.markers.push({ id, position, unit: Cesium.Cartesian3.normalize(position, new Cesium.Cartesian3()), rank: item.rank, chars: item.name.length, point, label });
+      group.markers.push({ id, height: 0, position, unit: Cesium.Cartesian3.normalize(position, new Cesium.Cartesian3()), rank: item.rank, chars: item.name.length, point, label });
     }
     group.markers.sort((a, b) => a.rank - b.rank);
     this.invalidate();
@@ -309,6 +345,10 @@ export class GeoLayers {
     const place = (markers: Marker[], limit: number, centred: boolean) => {
       for (const marker of markers) {
         let visible = marker.rank <= limit && Cesium.Cartesian3.dot(marker.unit, eye) > horizon + 0.01;
+        if (visible && this.elevated && marker.point) {
+          const ground = scene.globe.getHeight(Cesium.Cartographic.fromCartesian(marker.position));
+          if (ground !== undefined) this.moveMarker(marker, Math.max(ground, 0));
+        }
         if (visible && marker.point) visible = roomForDot(marker);
         if (marker.point) marker.point.show = visible;
         if (marker.label) marker.label.show = visible && claim(marker, centred);

@@ -2,6 +2,8 @@ import type * as CesiumModule from "cesium";
 import { globeConfig } from "@/lib/config";
 import type { GeoItem } from "@/lib/geo/types";
 import type { Place, PlaceKind } from "@/lib/geocoding/types";
+import type { ViewOptions } from "@/lib/earth/types";
+import { EarthEngine } from "./earth-engine";
 import { GeoLayers } from "./geo-layers";
 import { createBaseImagery, type BaseImagery } from "./imagery";
 import { loadCesium } from "./loader";
@@ -11,8 +13,6 @@ type Listener = () => void;
 
 const AUTO_ROTATE_RAD_PER_SEC = 0.026;
 const AUTO_ROTATE_MIN_ALTITUDE = 1_200_000;
-const IMAGERY_FAILURE_WINDOW_MS = 10_000;
-const IMAGERY_FAILURE_LIMIT = 10;
 
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
 
@@ -83,9 +83,8 @@ export class GlobeController {
   private zoomRaf = 0;
   private telemetryTimer: ReturnType<typeof setTimeout> | null = null;
   private resizeRaf = 0;
-  private imagery: BaseImagery;
-  private imageryFailures: number[] = [];
-  private degrading = false;
+  /** Map styles, terrain, buildings, clouds, grid and sky. */
+  readonly engine: EarthEngine;
   private pickHandler: ((pick: GlobePick) => void) | null = null;
   private hoverHandler: ((hover: GlobeHover | null) => void) | null = null;
   private hoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -93,6 +92,7 @@ export class GlobeController {
   /** Geographic layers: borders, names, markers and highlights. */
   readonly geo: GeoLayers;
   private markerRaf = 0;
+  private flightRequest = 0;
 
   private constructor(
     private readonly Cesium: CesiumNamespace,
@@ -101,15 +101,21 @@ export class GlobeController {
     settings: GlobeSettings,
     private readonly onFatalError: (error: Error) => void,
   ) {
-    this.imagery = imagery;
     this.settings = settings;
     this.geo = new GeoLayers(Cesium, viewer);
+    this.engine = new EarthEngine(Cesium, viewer, this.geo, imagery, {
+      onImagery: (imageryLabel, imageryFellBack) => {
+        this.snapshot = { ...this.snapshot, imageryLabel, imageryFellBack };
+        this.emit();
+      },
+    });
     this.snapshot = {
       altitude: 0,
       latitude: null,
       longitude: null,
       heading: 0,
       pitch: -90,
+      elevation: null,
       imageryLabel: imagery.label,
       imageryFellBack: imagery.fellBack,
     };
@@ -132,12 +138,10 @@ export class GlobeController {
 
     let viewer: CesiumModule.Viewer;
     try {
-      const useTerrain = Boolean(globeConfig.ionToken) && globeConfig.worldTerrain;
       if (globeConfig.ionToken) Cesium.Ion.defaultAccessToken = globeConfig.ionToken;
 
       viewer = new Cesium.Viewer(container, {
         baseLayer: imagery.layer,
-        ...(useTerrain ? { terrain: Cesium.Terrain.fromWorldTerrain() } : {}),
         animation: false,
         timeline: false,
         baseLayerPicker: false,
@@ -252,14 +256,23 @@ export class GlobeController {
   /** Smoothly flies to a searched place, framing its extent when it has one. */
   flyToPlace(place: Place) {
     if (this.destroyed) return;
+    const request = ++this.flightRequest;
+    if (!this.engine.terrainOn) return this.flyTo(this.destinationForPlace(place));
+    // With real terrain, altitude is measured above the ground at the destination.
+    void this.engine.groundHeight(place.latitude, place.longitude).then((ground) => {
+      if (this.destroyed || request !== this.flightRequest) return;
+      this.flyTo(this.destinationForPlace(place), ground);
+    });
+  }
+
+  private flyTo(target: CesiumModule.Cartesian3, ground = 0) {
     const { Cesium, viewer } = this;
     const { camera } = viewer;
-    const destination = this.destinationForPlace(place);
-    const from = camera.positionWC;
-    const angle = Cesium.Cartesian3.angleBetween(from, destination);
+    const carto = Cesium.Cartographic.fromCartesian(target);
+    const destination = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, carto.height + ground);
+    const angle = Cesium.Cartesian3.angleBetween(camera.positionWC, destination);
     const fromH = camera.positionCartographic.height;
-    const toH = Cesium.Cartographic.fromCartesian(destination).height;
-    const duration = clamp(1.8 + angle * 2.4 + Math.abs(Math.log10(toH / Math.max(fromH, 1))) * 0.5, 2, 6);
+    const duration = clamp(1.8 + angle * 2.4 + Math.abs(Math.log10(carto.height / Math.max(fromH, 1))) * 0.5, 2, 6);
 
     this.flying = true;
     this.cancelZoom();
@@ -278,6 +291,35 @@ export class GlobeController {
     });
   }
 
+  /** Flies to an oblique view of a point, for looking at relief and buildings. */
+  lookAt(latitude: number, longitude: number, range: number, headingDegrees = 0, pitchDegrees = -28) {
+    const request = ++this.flightRequest;
+    void this.engine.groundHeight(latitude, longitude).then((ground) => {
+      if (this.destroyed || request !== this.flightRequest) return;
+      const { Cesium, viewer } = this;
+      this.flying = true;
+      this.cancelZoom();
+      viewer.camera.cancelFlight();
+      viewer.camera.flyToBoundingSphere(
+        new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(longitude, latitude, ground), 0),
+        {
+          offset: new Cesium.HeadingPitchRange(Cesium.Math.toRadians(headingDegrees), Cesium.Math.toRadians(pitchDegrees), range),
+          duration: 3.5,
+          complete: () => {
+            this.flying = false;
+          },
+          cancel: () => {
+            this.flying = false;
+          },
+        },
+      );
+    });
+  }
+
+  applyView(view: ViewOptions) {
+    this.engine.apply(view);
+  }
+
   /** Shows (or clears) the highlighted location marker. */
   setMarker(marker: { latitude: number; longitude: number; label?: string; pin?: boolean } | null) {
     if (this.destroyed || this.viewer.isDestroyed()) return;
@@ -290,6 +332,7 @@ export class GlobeController {
       viewer.entities.add({
         position,
         point: {
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
           pixelSize: 30,
           color: (marker.pin ? gold : teal).withAlpha(0.22),
           outlineColor: (marker.pin ? gold : teal).withAlpha(0.55),
@@ -300,6 +343,7 @@ export class GlobeController {
       viewer.entities.add({
         position,
         point: {
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
           pixelSize: 11,
           color: gold,
           outlineColor: Cesium.Color.fromCssColorString("#07111f"),
@@ -308,6 +352,7 @@ export class GlobeController {
         },
         label: marker.label
           ? {
+              heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
               text: marker.label.length > 34 ? `${marker.label.slice(0, 33)}…` : marker.label,
               font: "600 15px 'Instrument Sans Variable', system-ui, sans-serif",
               fillColor: Cesium.Color.fromCssColorString("#e7eef7"),
@@ -381,7 +426,8 @@ export class GlobeController {
     const { Cesium, viewer } = this;
     const { camera, canvas, scene } = viewer;
     const centre = new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
-    const target = camera.pickEllipsoid(centre, scene.globe.ellipsoid);
+    const ray = camera.getPickRay(centre);
+    const target = (ray && scene.globe.pick(ray, scene)) ?? camera.pickEllipsoid(centre, scene.globe.ellipsoid);
     if (!target) return;
     const range = Cesium.Cartesian3.distance(camera.positionWC, target);
     this.flying = true;
@@ -410,7 +456,7 @@ export class GlobeController {
     const prev = this.settings;
     this.settings = next;
     if (force || prev.atmosphere !== next.atmosphere) this.setAtmosphere(next.atmosphere);
-    if (force || prev.lighting !== next.lighting) this.setLighting(next.lighting);
+    if (force || prev.lighting !== next.lighting) this.engine.setLighting(next.lighting);
     if (force || prev.quality !== next.quality) this.setQuality(next.quality);
     this.setAutoRotate(next.autoRotate);
   }
@@ -423,6 +469,7 @@ export class GlobeController {
     cancelAnimationFrame(this.resizeRaf);
     cancelAnimationFrame(this.markerRaf);
     if (this.hoverTimer) clearTimeout(this.hoverTimer);
+    this.engine.destroy();
     this.geo.destroy();
     if (this.telemetryTimer) clearTimeout(this.telemetryTimer);
     this.disposers.forEach((dispose) => {
@@ -549,47 +596,6 @@ export class GlobeController {
       window.removeEventListener("pointercancel", onPointerUp);
     });
 
-    this.watchImageryHealth(this.imagery);
-  }
-
-  /* ───────────────────────── imagery health ───────────────────────── */
-
-  private watchImageryHealth(imagery: BaseImagery) {
-    if (imagery.mode === "offline") return;
-    const provider = imagery.layer.imageryProvider;
-    const remove = provider.errorEvent.addEventListener((error) => {
-      // Allow Cesium a couple of retries per tile, then count the failure.
-      error.retry = error.timesRetried < 2;
-      const now = performance.now();
-      this.imageryFailures = this.imageryFailures.filter((t) => now - t < IMAGERY_FAILURE_WINDOW_MS);
-      this.imageryFailures.push(now);
-      if (this.imageryFailures.length >= IMAGERY_FAILURE_LIMIT) void this.degradeToOfflineImagery();
-    });
-    this.disposers.push(remove);
-  }
-
-  private async degradeToOfflineImagery() {
-    if (this.degrading || this.destroyed || this.imagery.mode === "offline") return;
-    this.degrading = true;
-    try {
-      const fallback = await createBaseImagery(this.Cesium, "offline");
-      if (this.destroyed || this.viewer.isDestroyed()) return;
-      const layers = this.viewer.imageryLayers;
-      layers.remove(this.imagery.layer, true);
-      layers.add(fallback.layer, 0);
-      this.imagery = { ...fallback, fellBack: true };
-      this.snapshot = {
-        ...this.snapshot,
-        imageryLabel: fallback.label,
-        imageryFellBack: true,
-      };
-      this.emit();
-      this.viewer.scene.requestRender();
-    } catch (error) {
-      console.error("[zarth] Offline imagery fallback failed", error);
-    } finally {
-      this.degrading = false;
-    }
   }
 
   /* ───────────────────────── camera ───────────────────────── */
@@ -707,15 +713,6 @@ export class GlobeController {
     scene.requestRender();
   }
 
-  private setLighting(on: boolean) {
-    const { Cesium, viewer } = this;
-    const { scene, clock } = viewer;
-    if (on) clock.currentTime = Cesium.JulianDate.now();
-    scene.globe.enableLighting = on;
-    scene.globe.dynamicAtmosphereLighting = on;
-    scene.requestRender();
-  }
-
   private setQuality(quality: GlobeSettings["quality"]) {
     const { viewer } = this;
     const { scene } = viewer;
@@ -777,7 +774,9 @@ export class GlobeController {
     const heading = Cesium.Math.toDegrees(camera.heading);
     const pitch = Cesium.Math.toDegrees(camera.pitch);
     const centre = new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2);
-    const surface = camera.pickEllipsoid(centre, scene.globe.ellipsoid);
+    // With terrain on, read the point actually seen at the centre, not the sea-level one behind it.
+    const ray = this.engine.terrainOn ? camera.getPickRay(centre) : undefined;
+    const surface = (ray && scene.globe.pick(ray, scene)) ?? camera.pickEllipsoid(centre, scene.globe.ellipsoid);
 
     let latitude: number | null = null;
     let longitude: number | null = null;
@@ -787,6 +786,13 @@ export class GlobeController {
       longitude = Cesium.Math.toDegrees(c.longitude);
     }
 
+    // Ground elevation under the screen centre, from the loaded terrain tiles.
+    let elevation: number | null = null;
+    if (this.engine.terrainOn && surface) {
+      const h = scene.globe.getHeight(Cesium.Cartographic.fromCartesian(surface));
+      if (h !== undefined) elevation = Math.round(h / (scene.verticalExaggeration || 1));
+    }
+
     const prev = this.snapshot;
     const normalisedHeading = ((heading % 360) + 360) % 360;
     if (
@@ -794,12 +800,14 @@ export class GlobeController {
       prev.latitude === latitude &&
       prev.longitude === longitude &&
       Math.abs(prev.heading - normalisedHeading) < 0.05 &&
-      Math.abs(prev.pitch - pitch) < 0.2
+      Math.abs(prev.pitch - pitch) < 0.2 &&
+      prev.elevation === elevation
     ) {
       return;
     }
 
-    this.snapshot = { ...prev, altitude, latitude, longitude, heading: normalisedHeading, pitch };
+    this.snapshot = { ...prev, altitude, latitude, longitude, heading: normalisedHeading, pitch, elevation };
+    this.engine.onCamera();
     this.emit();
   }
 

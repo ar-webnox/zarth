@@ -1,6 +1,6 @@
 "use client";
 
-import { House, Layers, Maximize, Minimize, Minus, Plus, Rotate3d, SlidersHorizontal } from "lucide-react";
+import { House, Layers, Map as MapIcon, Maximize, Minimize, Minus, Plus, Rotate3d, SlidersHorizontal } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
 import { useGlobeSnapshot } from "@/hooks/useGlobeSnapshot";
 import type { GlobeController } from "@/lib/cesium/controller";
@@ -14,6 +14,9 @@ interface GlobeControlsProps {
   layersOpen: boolean;
   layersButtonRef: React.RefObject<HTMLButtonElement | null>;
   onToggleLayers: () => void;
+  viewOpen: boolean;
+  viewButtonRef: React.RefObject<HTMLButtonElement | null>;
+  onToggleView: () => void;
 }
 
 function Divider() {
@@ -64,6 +67,9 @@ export function GlobeControls({
   layersOpen,
   layersButtonRef,
   onToggleLayers,
+  viewOpen,
+  viewButtonRef,
+  onToggleView,
 }: GlobeControlsProps) {
   const disabled = !controller;
 
@@ -72,7 +78,7 @@ export function GlobeControls({
       role="toolbar"
       aria-label="Globe controls"
       aria-orientation="vertical"
-      className="glass absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col rounded-2xl p-1 sm:right-5"
+      className="globe-toolbar glass absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col rounded-2xl p-1 sm:right-5"
     >
       <Compass controller={controller} />
       <Divider />
@@ -86,6 +92,17 @@ export function GlobeControls({
         <House className="size-5" />
       </IconButton>
       <TiltButton controller={controller} />
+      <IconButton
+        ref={viewButtonRef}
+        label="Earth view"
+        pressed={viewOpen}
+        aria-expanded={viewOpen}
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={onToggleView}
+      >
+        <MapIcon className="size-5" />
+      </IconButton>
       <IconButton
         ref={layersButtonRef}
         label="Map layers"

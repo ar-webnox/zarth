@@ -338,6 +338,11 @@ export function useGeoExplorer(controller: GlobeController | null, tooltipRef: R
           label = waterAt(watersRef.current, hover.latitude, hover.longitude)?.name;
         }
       }
+      // With the coordinate grid on, the pointer always reads out its position.
+      if (hover && controller.engine.gridOn) {
+        const at = `${Math.abs(hover.latitude).toFixed(3)}°${hover.latitude >= 0 ? "N" : "S"} ${Math.abs(hover.longitude).toFixed(3)}°${hover.longitude >= 0 ? "E" : "W"}`;
+        label = label ? `${label} · ${at}` : at;
+      }
       if (countryId === selectedCountry.current) shapeToShow = null;
       if (countryId !== hoverId.current) {
         hoverId.current = countryId;
@@ -349,7 +354,7 @@ export function useGeoExplorer(controller: GlobeController | null, tooltipRef: R
         return;
       }
       tooltip.textContent = label;
-      const flip = hover.x > tooltip.parentElement!.clientWidth - 220;
+      const flip = hover.x > tooltip.parentElement!.clientWidth - 300;
       tooltip.style.transform = `translate(${hover.x + (flip ? -14 : 14)}px, ${hover.y + 14}px) translateX(${flip ? "-100%" : "0"})`;
       tooltip.style.opacity = "1";
     },

@@ -15,6 +15,8 @@ import { useGeoExplorer } from "@/hooks/useGeoExplorer";
 import { ContinentCard } from "@/components/geo/ContinentCard";
 import { CountryCard } from "@/components/geo/CountryCard";
 import { LayersPanel } from "@/components/geo/LayersPanel";
+import { ViewPanel } from "@/components/view/ViewPanel";
+import { useViewOptions } from "@/hooks/useViewOptions";
 import { GlobeControls } from "./GlobeControls";
 import { LocationPanel } from "./LocationPanel";
 import { LoadingScreen } from "./LoadingScreen";
@@ -32,6 +34,7 @@ export function EarthExplorer() {
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const layersButtonRef = useRef<HTMLButtonElement>(null);
+  const viewButtonRef = useRef<HTMLButtonElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
 
   const [controller, setController] = useState<GlobeController | null>(null);
@@ -40,11 +43,13 @@ export function EarthExplorer() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [viewOpen, setViewOpen] = useState(false);
 
   const { settings, update, reset } = useSettings();
   const fullscreen = useFullscreen(rootRef);
   const install = useInstallPrompt();
   const explorer = useGeoExplorer(controller, tooltipRef);
+  const viewControls = useViewOptions(controller);
   const { selection, countries, selectPlace, selectCountry, selectItem, selectContinent, clear } = explorer;
 
   const handleReady = useCallback((next: GlobeController | null) => {
@@ -74,6 +79,7 @@ export function EarthExplorer() {
     (place: Place) => {
       setSettingsOpen(false);
       setLayersOpen(false);
+      setViewOpen(false);
       setMobileSearchOpen(false);
       void selectPlace(place);
     },
@@ -93,6 +99,7 @@ export function EarthExplorer() {
     if (!selection) return;
     setSettingsOpen(false);
     setLayersOpen(false);
+    setViewOpen(false);
   }, [selection]);
 
   const flyToCountry = useCallback((id: string) => void selectCountry(id), [selectCountry]);
@@ -155,6 +162,7 @@ export function EarthExplorer() {
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const toggleSettings = useCallback(() => {
     setLayersOpen(false);
+    setViewOpen(false);
     setSettingsOpen((open) => !open);
   }, []);
   const toggleLayers = useCallback(() => {
@@ -162,13 +170,23 @@ export function EarthExplorer() {
     setLayersOpen((open) => !open);
   }, []);
   const closeLayers = useCallback(() => setLayersOpen(false), []);
+  const closeView = useCallback(() => setViewOpen(false), []);
+  const toggleView = useCallback(() => {
+    setSettingsOpen(false);
+    setLayersOpen(false);
+    setViewOpen((open) => !open);
+  }, []);
   const openSettings = useCallback(() => {
     setLayersOpen(false);
+    setViewOpen(false);
     setSettingsOpen(true);
   }, []);
 
   return (
-    <div ref={rootRef} className="relative h-dvh w-full overflow-hidden bg-abyss">
+    <div
+      ref={rootRef}
+      className={`relative h-dvh w-full overflow-hidden bg-abyss ${["streets", "terrain", "topo"].includes(viewControls.view.style) ? "light-basemap" : ""}`}
+    >
       <GlobeCanvas
         settings={settings}
         creditRef={creditRef}
@@ -197,12 +215,15 @@ export function EarthExplorer() {
         layersOpen={layersOpen}
         layersButtonRef={layersButtonRef}
         onToggleLayers={toggleLayers}
+        viewOpen={viewOpen}
+        viewButtonRef={viewButtonRef}
+        onToggleView={toggleView}
       />
 
       {selection?.type === "place" && (
         <LocationPanel
           selection={selection}
-          hiddenOnMobile={settingsOpen || layersOpen}
+          hiddenOnMobile={settingsOpen || layersOpen || viewOpen}
           onFlyHere={flyToSelection}
           onOpenCountry={flyToCountry}
           onBack={selection.returnTo ? () => void selectCountry(selection.returnTo!, { fly: false }) : undefined}
@@ -213,7 +234,7 @@ export function EarthExplorer() {
         <CountryCard
           countries={countries}
           id={selection.id}
-          hiddenOnMobile={settingsOpen || layersOpen}
+          hiddenOnMobile={settingsOpen || layersOpen || viewOpen}
           onClose={clear}
           onFly={flyToCountry}
           onSelectItem={openItem}
@@ -226,11 +247,20 @@ export function EarthExplorer() {
         <ContinentCard
           name={selection.name}
           countries={countries}
-          hiddenOnMobile={settingsOpen || layersOpen}
+          hiddenOnMobile={settingsOpen || layersOpen || viewOpen}
           onSelectCountry={flyToCountry}
           onClose={clear}
         />
       )}
+
+      <ViewPanel
+        open={viewOpen}
+        controls={viewControls}
+        settings={settings}
+        onSettings={update}
+        returnFocusRef={viewButtonRef}
+        onClose={closeView}
+      />
 
       <LayersPanel
         open={layersOpen}
@@ -247,7 +277,7 @@ export function EarthExplorer() {
       <div
         ref={tooltipRef}
         aria-hidden="true"
-        className="glass pointer-events-none absolute left-0 top-0 z-10 max-w-[14rem] truncate rounded-lg px-2.5 py-1.5 text-sm text-mist opacity-0 transition-opacity"
+        className="glass pointer-events-none absolute left-0 top-0 z-10 max-w-[18rem] truncate rounded-lg px-2.5 py-1.5 text-sm text-mist opacity-0 transition-opacity"
       />
 
       <StatusBar controller={controller} creditRef={creditRef} />

@@ -28,6 +28,8 @@ export interface Telemetry {
   heading: number;
   /** Camera pitch in degrees: -90 looks straight down, 0 looks at the horizon. */
   pitch: number;
+  /** Ground elevation under the screen centre in metres; null when terrain is off. */
+  elevation: number | null;
   /** Human-readable name of the active base imagery. */
   imageryLabel: string;
   /** True when the preferred imagery failed and the offline fallback is active. */
